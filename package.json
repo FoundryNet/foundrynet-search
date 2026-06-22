@@ -1,0 +1,19 @@
+{
+  "name": "foundrynet-search",
+  "version": "1.0.0",
+  "description": "FoundryNet Search \u2014 x402-gated web search gateway (MCP + REST)",
+  "main": "index.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "engines": {
+    "node": "22.x"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "zod": "^3.25.76",
+    "@modelcontextprotocol/sdk": "^1.29.0",
+    "cheerio": "^1.0.0"
+  }
+}

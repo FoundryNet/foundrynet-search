@@ -1,0 +1,9 @@
+name: foundrynet-search
+displayName: FoundryNet Search
+description: x402-gated web search. Structured results + optional Claude-summarized answers.
+remote:
+  url: https://foundrynet-search-production.up.railway.app/mcp
+  transport: streamable-http
+homepage: https://foundrynet.io
+tools: [search, search_enriched]
+keywords: [web-search, search, serp, search-api, duckduckgo, searxng, research, rag, retrieval, summarization]
