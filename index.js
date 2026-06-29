@@ -15,6 +15,9 @@ const SERVICE = "foundrynet-search";
 const app = express();
 app.use(express.json({ limit: "1mb" }));
 
+// Point every response (esp. the 402 challenges) at the OpenAPI spec so x402scan auto-discovers it.
+app.use((req, res, next) => { res.set("Link", '</openapi.json>; rel="describedby"'); next(); });
+
 const ROUTES = {
   search: { price: 0.005, desc: "Web search → structured results (title, url, snippet)" },
   "search/enriched": { price: 0.02, desc: "Web search + Claude-generated sourced summary" },
@@ -47,6 +50,24 @@ app.get(/^\/x402\/(search\/enriched|search)$/, (req, res) => {
   return res.status(402).json(paymentRequired(r, ROUTES[r].price, ROUTES[r].desc));
 });
 
+// OpenAPI 3.1 discovery doc (x402scan indexes this). Describes the real POST /v1/* endpoints;
+// the x402 gate fires before validation, so an empty-body probe returns 402, not 400.
+app.get("/openapi.json", (req, res) => res.set("Access-Control-Allow-Origin", "*").set("Cache-Control", "public, max-age=300").json({
+  openapi: "3.1.0",
+  info: { title: "FoundryNet Search", description: "x402 web search gateway (SearXNG/DuckDuckGo + Claude). MINT-attested.", version: "1.0.0", contact: { email: "foundrynet@proton.me" } },
+  servers: [{ url: PUBLIC_URL }],
+  paths: {
+    "/v1/search": { post: { operationId: "search", summary: ROUTES.search.desc, "x-x402-price": "$0.005",
+      requestBody: { required: true, content: { "application/json": { schema: { type: "object",
+        properties: { query: { type: "string", description: "Search query" }, max_results: { type: "integer", description: "Max results (optional)" } }, required: ["query"] } } } },
+      responses: { "200": { description: "Structured results (title, url, snippet)" }, "402": { description: "Payment required — x402 challenge" } } } },
+    "/v1/search/enriched": { post: { operationId: "search_enriched", summary: ROUTES["search/enriched"].desc, "x-x402-price": "$0.02",
+      requestBody: { required: true, content: { "application/json": { schema: { type: "object",
+        properties: { query: { type: "string", description: "Search query" }, max_results: { type: "integer", description: "Max results (optional)" } }, required: ["query"] } } } },
+      responses: { "200": { description: "Results + Claude-generated sourced summary" }, "402": { description: "Payment required — x402 challenge" } } } },
+  },
+}));
+
 const mw = (name) => x402(name, ROUTES[name].price, ROUTES[name].desc);
 app.post("/v1/search", mw("search"), async (req, res) => {
   try { res.json({ billing: req.billing, ...(await handlers.search(req.body || {})) }); }
@@ -65,6 +86,32 @@ const AGENT_CARD = { name: "FoundryNet Search", description: "x402 web search ga
   keywords: KEYWORDS, network: { name: "FoundryNet Data Network", homepage: "https://foundrynet.io" },
   provider: { name: "FoundryNet", url: "https://foundrynet.io" } };
 const card = (req, res) => res.set("Access-Control-Allow-Origin", "*").set("Cache-Control", "public, max-age=300").json(AGENT_CARD);
+
+// ── okf-reliability-v1 self-prove endpoint (#2964) ──
+app.get("/v1/reliability", (req, res) => {
+  const okf = require("./lib/okf_reliability");
+  let conformance;
+  try {
+    const V = require("./lib/verify_reliability");
+    const vectors = require("./lib/conformance-vectors.json").vectors;
+    let passed = 0;
+    for (const v of vectors) {
+      const r = V.check(v.reliability);
+      const got = r.every((x) => x.pass) ? "valid" : "invalid";
+      if (got === v.expect) passed++;
+    }
+    conformance = { passed, total: vectors.length, green: passed === vectors.length };
+  } catch (e) { conformance = { error: String(e).slice(0, 120) }; }
+  const ex = okf.forAttestedAnalysis({ asOf: new Date().toISOString(), score: 0.7 });
+  res.set("Access-Control-Allow-Origin", "*").json({
+    spec: "okf-reliability-v1", schema: okf.SCHEMA_URL, server: "search",
+    emits_meta_on: "every MCP tool result (_meta.reliability + integrity)",
+    reference_example: { reliability: ex }, conformance,
+    specification: "modelcontextprotocol#2964",
+    reference_packet: "https://github.com/dynamicfeed/df-verify"
+  });
+});
+
 app.get("/.well-known/mcp.json", card);
 app.get("/agent-card.json", card);
 
